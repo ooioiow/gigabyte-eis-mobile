@@ -333,16 +333,30 @@ def api_generate_report(req: ReportRequest) -> dict[str, Any]:
 def api_download_report(
     report_id: str,
     fmt: str = Query(default="docx"),
+    year: Optional[int] = Query(default=None, ge=2024, le=2026),
+    quarter: Optional[int] = Query(default=None, ge=1, le=4),
+    focus: Optional[str] = Query(default=None, max_length=200),
 ) -> Response:
-    """下載已生成之營運建議報告（支援 Word .docx 與 Markdown .md）。"""
+    """下載已生成之營運建議報告（支援 Word .docx 與 Markdown .md；相容 Serverless 冷啟動補建）。"""
     _ensure_initialized()
     fmt_clean = fmt.lower().strip()
     if fmt_clean not in ("docx", "md"):
         raise HTTPException(status_code=400, detail="僅支援 fmt=docx 或 fmt=md")
 
+    target_id = report_id
+    if report_gen.get_report(target_id) is None and year is not None and quarter is not None:
+        # Vercel Serverless 若剛好跨實例下載，依原參數即時補建，確保 100% 可下載
+        regenerated = report_gen.generate_report(
+            year=year,
+            quarter=quarter,
+            focus=focus or "綜合營運與異常診斷",
+            agent=_get_agent(),
+        )
+        target_id = regenerated["report_id"]
+
     try:
         data_bytes, media_type, filename = report_gen.export_report_bytes(
-            report_id, fmt=fmt_clean
+            target_id, fmt=fmt_clean
         )
     except (KeyError, ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

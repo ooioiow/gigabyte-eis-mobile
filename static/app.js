@@ -1073,8 +1073,11 @@
     const rid = report.report_id;
 
     if (rid) {
-      $('#btn-dl-docx').href = `/api/reports/${encodeURIComponent(rid)}/download?fmt=docx`;
-      $('#btn-dl-md').href = `/api/reports/${encodeURIComponent(rid)}/download?fmt=md`;
+      const y = Number($('#rep-year')?.value) || state.year;
+      const q = Number($('#rep-quarter')?.value) || state.quarter;
+      const f = encodeURIComponent($('#rep-focus-preset')?.value || '綜合營運與異常診斷');
+      $('#btn-dl-docx').href = `/api/reports/${encodeURIComponent(rid)}/download?fmt=docx&year=${y}&quarter=${q}&focus=${f}`;
+      $('#btn-dl-md').href = `/api/reports/${encodeURIComponent(rid)}/download?fmt=md&year=${y}&quarter=${q}&focus=${f}`;
       exportBar.classList.remove('hidden');
     }
 
