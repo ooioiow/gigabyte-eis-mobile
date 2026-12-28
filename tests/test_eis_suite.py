@@ -167,6 +167,46 @@ class TestHybridEISAgent(unittest.TestCase):
         monitor.reset_demo_data()
         cls.agent = hybrid_rag.HybridEISAgent(use_llm=False)
 
+    def _answer(self, question: str) -> str:
+        """每題用新的 session，避免前一題影響結果。"""
+        sid = f"single_{abs(hash(question))}"
+        self.agent.clear_session(sid)
+        return self.agent.ask(sid, question)["answer"]
+
+    def test_simulated_numbers_are_labelled_in_answer(self) -> None:
+        """用到模擬資料的回答要在內文標示；公開財報數字不可被標成模擬。"""
+        for q in (
+            "去年第四季 AI 伺服器出貨比前年同期多多少？",
+            "技嘉2026年第三季的營收是多少？",
+            "2026 Q4 競品營收表現如何？",
+        ):
+            self.assertIn("模擬資料", self._answer(q), q)
+        self.assertNotIn("模擬資料", self._answer("技嘉2025年營收多少？比前一年成長幾成？"))
+
+    def test_competitor_year_question_sums_four_quarters(self) -> None:
+        """問全年就回答四季合計，不可只給第四季。"""
+        total = eis_db.query_readonly(
+            "SELECT ROUND(SUM(revenue_bn), 2) AS rev FROM competitor_quarterly WHERE competitor = ? AND year = 2025",
+            ("華碩 ASUS",),
+        )[0]["rev"]
+        answer = self._answer("華碩2025年的營收是多少？")
+        self.assertIn(f"{float(total):,.2f}", answer)
+        self.assertIn("全年", answer)
+
+    def test_product_profit_is_not_guessed_from_revenue(self) -> None:
+        """沒有各產品獲利時先說找不到，再給有根據的營收排名。"""
+        for q in ("技嘉現在最賺錢的產品是啥?", "哪個產品獲利最高？"):
+            answer = self._answer(q)
+            self.assertTrue(answer.startswith(config.NOT_FOUND), q)
+            self.assertIn("營收最高不等於最賺錢", answer)
+
+    def test_topics_missing_from_pdf_are_refused(self) -> None:
+        """文件沒談到的主題要拒答，談到的不可誤拒。"""
+        for q in ("技嘉的手機賣得好嗎？", "員工餐廳好吃嗎？", "技嘉有做電動車嗎？", "執行長薪水多少？"):
+            self.assertEqual(self._answer(q), config.NOT_FOUND, q)
+        self.assertIn("12元", self._answer("技嘉今年發多少股利？"))
+        self.assertIn("九至十三人", self._answer("董事人數打算怎麼改？"))
+
     def test_four_turn_conversation_and_anti_hallucination(self) -> None:
         """驗證四輪經典互動：SQL 出貨比較 → 「那營收呢？」追問 → PDF 散熱第 12 頁 → 2027 拒答。"""
         sid = "test_four_turn_session"

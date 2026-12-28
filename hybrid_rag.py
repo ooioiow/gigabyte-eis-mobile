@@ -40,6 +40,12 @@ DATA_DISCLAIMER = (
     "各產品線季度明細、庫存上下限、2026 年營運與競品季資料為系統展示用模擬 EIS 內部數據。"
 )
 
+# 直接寫在回答裡的標示：使用者不必往下找聲明，也知道數字的性質與根據
+SIMULATED_NOTE = "※ 以上為展示用**模擬資料**，非技嘉或競品的實際數字（根據：{table} 資料表）。"
+
+# 問「哪個產品最賺錢」時的線索。資料只有各產品營收，沒有成本與獲利
+PRODUCT_PROFIT_CUES = ("最賺錢", "最會賺", "賺最多", "獲利最高", "獲利最好", "最獲利", "毛利最高", "利潤最高")
+
 # ---------------------------------------------------------------------------
 # 口語別名與語意對齊字典
 # ---------------------------------------------------------------------------
@@ -261,11 +267,12 @@ FOLLOW_UP_CUES = (
 DEMO_PDF_EXPANSIONS: list[tuple[tuple[str, ...], str]] = [
     (("散熱", "冷卻", "液冷"), "伺服器 閉環液體冷卻系統 浸沒式冷卻系統 散熱"),
     (("快速用上ai", "導入ai", "賣給他們", "gigapod"), "GIGAPOD 整櫃級 AI超算 伺服器 快速導入AI能力"),
-    (("關稅", "美國", "貿易", "供應鏈", "只有台灣", "海外"), "全球關稅 全球化供應策略 彈性調整台灣 馬來西亞 印度 巴西 在地化組裝 供應鏈韌性"),
+    (("關稅", "美國", "貿易", "供應鏈", "只有台灣", "海外產能", "海外工廠"), "全球關稅 全球化供應策略 彈性調整台灣 馬來西亞 印度 巴西 在地化組裝 供應鏈韌性"),
     (("oled", "烙印", "燒屏", "放心", "顯示器"), "顯示器 OLED OLEDCare 保固 燒屏 壽命"),
     (("筆電", "筆記型電腦", "ai功能", "gimate"), "筆記型電腦 GiMATE AORUS AERO AI Agent"),
     (("資本額", "股本"), "普通股股本 6,698,889 股本 資產負債表"),
     (("顯示卡", "顯卡", "gpu"), "顯示卡 GeForce RTX50 EvolutionofTen 液態金屬 HawkFan AORUSAIBOX"),
+    (("股利", "配息", "分紅給股東"), "分派股東現金股利 每股配發 盈餘分派 配息基準日"),
     (("主機板", "主板"), "主機板 AORUS X870 X3DTurboMode D5BionicCorsa EZ-Latch"),
     (("發展策略", "展望", "未來", "產業鏈", "角色"), "2026年經營展望 深化既有核心產品 研發 全球化供應策略 技鋼科技 雲端與地端"),
 ]
@@ -342,6 +349,25 @@ def _make_snippet(text: str, max_len: int = 220) -> str:
     if len(cleaned) <= max_len:
         return cleaned
     return cleaned[: max_len - 1] + "…"
+
+
+# 問句中不帶主題的詞，判斷「文件有沒有談到這件事」時先拿掉
+_QUESTION_FILLER = re.compile(
+    r"技嘉|gigabyte|集團|公司|他們|它們|什麼|甚麼|多少|怎麼|如何|為何|為什麼|哪一?個|哪裡|哪些|哪一年|哪|誰|幾"
+    r"|有沒有|是不是|會不會|可以|打算|目前|現在|今年|去年|明年|好不好|賣得|好嗎|請問|一下|告訴我"
+    r"|[的了嗎呢吧啊嘛是有在會要做他它這那跟和與及？?！!，,。、\s]"
+)
+
+
+def _document_covers(question: str, chunks: list[dict[str, Any]]) -> bool:
+    """問題的主題詞至少一半出現在檢索到的段落，才算文件有談到；否則應回答找不到。"""
+    topic_terms: set[str] = set()
+    for part in _QUESTION_FILLER.sub(" ", question.lower()).split():
+        topic_terms.update(t for t in rag.tokens(part) if len(t) >= 2)
+    if not topic_terms:
+        return False
+    text = "".join(c["text"] for c in chunks).lower()
+    return sum(t in text for t in topic_terms) / len(topic_terms) >= 0.5
 
 
 def _split_sentences(text: str) -> list[str]:
@@ -596,6 +622,9 @@ class HybridEISAgent:
         # 若提到競品名稱（如華碩/微星/美超微），優先標記競品查詢
         if competitor and metric in (None, "revenue", "competitor"):
             metric = "competitor"
+        # 「競品營收表現如何」沒點名哪一家，仍是競品題，不是技嘉產品線題
+        elif metric == "revenue" and product is None and any(kw in lower for kw in METRIC_KEYWORDS["competitor"]):
+            metric = "competitor"
 
         # 6) 判斷是否包含 PDF 策略／技術詞或量化概況詞
         has_pdf_cue = any(kw in lower for kw in PDF_KEYWORDS)
@@ -835,9 +864,23 @@ class HybridEISAgent:
         quarter = resolved.get("quarter")
         compare_year = resolved.get("compare_year")
 
-        # 情況 1：競品營收對比
+        # 情況 0：問哪個產品最賺錢。沒有各產品獲利，先講清楚，再給有根據的營收排名
+        if product is None and competitor is None and any(k in message for k in PRODUCT_PROFIT_CUES):
+            eff_year = year or self.base_year
+            eff_quarter = quarter if quarter is not None else (4 if eff_year == self.base_year else None)
+            res = self._sql_all_products(eff_year, eff_quarter, "revenue")
+            res["answer"] = (
+                f"{config.NOT_FOUND}各產品的獲利，無法判斷哪個最賺錢。"
+                "若改看營收（營收最高不等於最賺錢）：\n" + res["answer"]
+            )
+            return self._mark_simulated(res, "product_quarterly")
+
+        # 情況 1：競品營收對比。有指定年度但沒指定季度時，回答全年合計
         if metric == "competitor" or competitor is not None:
-            return self._sql_competitor(competitor, year or self.base_year, quarter or 4)
+            eff_quarter = quarter if quarter is not None else (None if year is not None else 4)
+            return self._mark_simulated(
+                self._sql_competitor(competitor, year or self.base_year, eff_quarter), "competitor_quarterly"
+            )
 
         # 情況 2：年度官方財報指標（EPS、毛利、純益、負債比、ROE、全公司 2025 vs 2024 營收）
         if metric == "annual" or (
@@ -856,18 +899,30 @@ class HybridEISAgent:
             eff_quarter = quarter
             if compare_year is None and metric in ("shipments", "revenue", "market_share", None) and eff_year - 1 in VALID_YEARS:
                 compare_year = eff_year - 1
-            return self._sql_product_metric(
-                product=product,
-                year=eff_year,
-                quarter=eff_quarter,
-                compare_year=compare_year,
-                metric=metric or "overview",
+            return self._mark_simulated(
+                self._sql_product_metric(
+                    product=product,
+                    year=eff_year,
+                    quarter=eff_quarter,
+                    compare_year=compare_year,
+                    metric=metric or "overview",
+                ),
+                "product_quarterly",
             )
 
         # 情況 4：全公司五大產品線總覽／庫存巡檢／目標達成排行
         eff_year = year or self.base_year
         eff_quarter = quarter if quarter is not None else (4 if eff_year == self.base_year else None)
-        return self._sql_all_products(eff_year, eff_quarter, metric or "overview")
+        return self._mark_simulated(
+            self._sql_all_products(eff_year, eff_quarter, metric or "overview"), "product_quarterly"
+        )
+
+    @staticmethod
+    def _mark_simulated(result: dict[str, Any], table: str) -> dict[str, Any]:
+        """在回答內文直接標示模擬資料與根據；查無資料時不必標示。"""
+        if result.get("data_table"):
+            result["answer"] += "\n" + SIMULATED_NOTE.format(table=table)
+        return result
 
     def _sql_product_metric(
         self,
@@ -1260,8 +1315,51 @@ class HybridEISAgent:
             ],
         }
 
-    def _sql_competitor(self, competitor: str | None, year: int, quarter: int) -> dict[str, Any]:
+    def _sql_competitor_full_year(self, competitor: str | None, year: int) -> dict[str, Any]:
+        """競品全年營收（四季加總）與年增率；前一年不滿四季時不計算年增率。"""
+        condition = "year IN (?, ?)" + (" AND competitor = ?" if competitor else "")
+        sql = (
+            "SELECT competitor, year, ROUND(SUM(revenue_bn), 2) AS revenue_bn, COUNT(*) AS quarters "
+            f"FROM competitor_quarterly WHERE {condition} GROUP BY competitor, year"
+        )
+        params: tuple[Any, ...] = (year, year - 1) + ((competitor,) if competitor else ())
+        rows = eis_db.query_readonly(sql, params)
+        sql_display = sql.replace("?, ?", f"{year}, {year - 1}").replace("= ?", f"= '{competitor}'") + ";"
+        totals = {(r["competitor"], r["year"]): r for r in rows}
+        current = sorted(
+            (r for r in rows if r["year"] == year), key=lambda r: float(r["revenue_bn"]), reverse=True
+        )
+        lines = [f"【競品營運情報｜{year} 全年（四季合計）】"]
+        data_table: list[dict[str, Any]] = []
+        for r in current:
+            rev = float(r["revenue_bn"])
+            prev = totals.get((r["competitor"], year - 1))
+            yoy_text = "無前一年資料"
+            if prev and prev["quarters"] == r["quarters"] == 4 and float(prev["revenue_bn"]):
+                yoy_text = _format_signed(round((rev / float(prev["revenue_bn"]) - 1) * 100, 2), "%")
+            lines.append(f"• **{r['competitor']}**：全年營收 **{rev:,.2f} 億元**，YoY **{yoy_text}**。")
+            data_table.append({
+                "競爭對手": r["competitor"],
+                "期別": f"{year} 全年",
+                "全年營收(億)": rev,
+                "YoY(%)": yoy_text,
+            })
+        return {
+            "answer": "\n".join(lines) if current else f"{config.NOT_FOUND}（查無 {year} 年競品資料）。",
+            "sql_used": sql_display,
+            "data_table": data_table,
+            "pdf_citations": [],
+            "follow_ups": [
+                "2026 Q4 競品營收表現如何？",
+                "2026 Q4 各產品線營運概況如何？",
+                "美國加關稅，技嘉打算怎麼應對？",
+            ],
+        }
+
+    def _sql_competitor(self, competitor: str | None, year: int, quarter: int | None) -> dict[str, Any]:
         """查詢主要競品（華碩／微星／美超微）季度營收與 YoY%，並對照技嘉同期表現。"""
+        if quarter is None:
+            return self._sql_competitor_full_year(competitor, year)
         if competitor:
             sql = (
                 "SELECT year, quarter, competitor, revenue_bn, yoy_pct, focus_product, note "
@@ -1574,7 +1672,8 @@ class HybridEISAgent:
 
         # Demo 模式（或降級後）：直接複用 self.rag.search() 的 BM25 檢索
         found = self.rag.search(effective_query)
-        if not found:
+        recognized = effective_query != question   # 有對應到同義詞表的主題，代表文件談過
+        if not found or not (recognized or _document_covers(question, found[:4])):
             return {
                 "answer": config.NOT_FOUND,
                 "pdf_citations": [],
