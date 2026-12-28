@@ -1,0 +1,19 @@
+{
+  "name": "GIGABYTE EIS 營運情蒐戰情系統",
+  "short_name": "技嘉 EIS 戰情",
+  "description": "技嘉科技 Mobile-first 營運情蒐戰情系統：即時戰情儀表板、語音與文字多輪 AI 問答、異常監控推播與建議報告生成",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B1120",
+  "theme_color": "#FF6B00",
+  "lang": "zh-TW",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%230B1120'/%3E%3Crect x='14' y='14' width='164' height='164' rx='30' fill='none' stroke='%23FF6B00' stroke-width='8'/%3E%3Ctext x='96' y='118' font-family='sans-serif' font-size='78' font-weight='800' text-anchor='middle' fill='%23FF6B00'%3EG%3C/text%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

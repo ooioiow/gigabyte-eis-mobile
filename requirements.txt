@@ -1,0 +1,10 @@
+pymupdf
+numpy
+rank-bm25
+google-genai
+fastapi
+uvicorn
+python-docx
+pydantic
+httpx
+

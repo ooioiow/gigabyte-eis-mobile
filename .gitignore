@@ -1,0 +1,16 @@
+# 私人金鑰（絕不上傳至 GitHub）
+.env
+
+# 虛擬環境與快取
+.venv/
+__pycache__/
+*.pyc
+
+# 自動生成之資料庫、向量索引與報告暫存（啟動時自動重建）
+data/eis.db
+data/*.npz
+data/reports/
+
+# 暫存測試輸出
+results/最新測試.csv
+error.txt

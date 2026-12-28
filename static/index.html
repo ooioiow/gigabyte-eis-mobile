@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>GIGABYTE EIS 營運情蒐戰情系統</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23FF6B00'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23FFF' font-family='sans-serif' font-size='38' font-weight='800'%3EG%3C/text%3E%3C/svg%3E" />
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <!-- 模擬手機推播通知 Toast -->
+  <div id="push-toast-container" class="push-toast-container" aria-live="polite"></div>
+
+  <div class="app-shell">
+    <!-- 頂部狀態列 -->
+    <header class="app-header">
+      <div class="brand-group">
+        <div class="brand-logo" aria-hidden="true">G</div>
+        <div class="brand-text">
+          <h1 class="brand-title">GIGABYTE EIS 戰情系統</h1>
+          <span class="brand-sub">Executive Intelligence · Mobile-End</span>
+        </div>
+      </div>
+      <div class="header-badges">
+        <button id="btn-open-guide" class="header-icon-btn" type="button" title="新手導覽與 SQL 原理" aria-label="新手導覽">?</button>
+        <button id="btn-open-settings" class="header-icon-btn" type="button" title="自訂 API 金鑰與分享" aria-label="系統設定">⚙</button>
+        <span id="mode-badge" class="mode-badge mode-loading">連線中…</span>
+      </div>
+    </header>
+
+    <!-- 資料來源透明聲明條 -->
+    <div class="disclaimer-bar" role="note">
+      <span class="disclaimer-dot" aria-hidden="true"></span>
+      <span id="global-disclaimer">資料說明：真實年報總額錨定（115年股東會年報第10頁）＋模擬內部 EIS 測試資料</span>
+    </div>
+
+    <!-- 主內容捲動區 -->
+    <main class="app-main">
+      <!-- ==================== 分頁 1：戰情儀表板 ==================== -->
+      <section id="tab-dashboard" class="tab-panel active" aria-label="營運戰情儀表板">
+        <!-- 季度切換器 -->
+        <div class="card period-bar">
+          <div class="period-bar-left">
+            <span class="period-label">檢視期別</span>
+            <div class="period-selects">
+              <select id="dash-year" class="select-pill" aria-label="選擇年度">
+                <option value="2026" selected>2026 年</option>
+                <option value="2025">2025 年</option>
+                <option value="2024">2024 年</option>
+              </select>
+              <select id="dash-quarter" class="select-pill" aria-label="選擇季度">
+                <option value="4" selected>Q4</option>
+                <option value="3">Q3</option>
+                <option value="2">Q2</option>
+                <option value="1">Q1</option>
+              </select>
+            </div>
+          </div>
+          <button id="btn-refresh-dash" class="btn-icon-subtle" title="重新整理戰情" aria-label="重新整理戰情">
+            ↻
+          </button>
+        </div>
+
+        <!-- 4 張關鍵 KPI 卡片 -->
+        <div class="kpi-grid">
+          <article class="kpi-card">
+            <div class="kpi-label">季度總營收</div>
+            <div class="kpi-value" id="kpi-revenue">--</div>
+            <div class="kpi-meta" id="kpi-revenue-yoy">YoY --</div>
+          </article>
+          <article class="kpi-card">
+            <div class="kpi-label">總出貨量</div>
+            <div class="kpi-value" id="kpi-shipments">--</div>
+            <div class="kpi-meta" id="kpi-achievement">達成率 --</div>
+          </article>
+          <article class="kpi-card">
+            <div class="kpi-label">平均市占率</div>
+            <div class="kpi-value" id="kpi-share">--</div>
+            <div class="kpi-meta" id="kpi-share-sub">五大產品線均值</div>
+          </article>
+          <article class="kpi-card kpi-card-clickable" id="kpi-alerts-card" role="button" tabindex="0">
+            <div class="kpi-label">庫存異常數</div>
+            <div class="kpi-value" id="kpi-anomalies">--</div>
+            <div class="kpi-meta" id="kpi-anomalies-sub">點擊檢視推播 →</div>
+          </article>
+        </div>
+
+        <!-- 圖表 (a)：五大產品線營收 vs 目標 -->
+        <section class="card chart-card">
+          <div class="card-header">
+            <h2 class="card-title">五大產品線營收 vs 目標</h2>
+            <span class="card-unit">單位：億元</span>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="chart-product-rev"></canvas>
+            <div id="fallback-product-rev" class="chart-fallback hidden"></div>
+          </div>
+        </section>
+
+        <!-- 圖表 (b)：季度總營收趨勢 -->
+        <section class="card chart-card">
+          <div class="card-header">
+            <h2 class="card-title">季度總營收趨勢 (2024–2026)</h2>
+            <span class="card-unit">單位：億元</span>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="chart-trend"></canvas>
+            <div id="fallback-trend" class="chart-fallback hidden"></div>
+          </div>
+        </section>
+
+        <!-- 圖表 (c)：技嘉 vs 主要競品 -->
+        <section class="card chart-card">
+          <div class="card-header">
+            <h2 class="card-title">技嘉 vs 主要競品季度營收對比</h2>
+            <span class="card-unit">億元 / YoY</span>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="chart-competitors"></canvas>
+            <div id="fallback-competitors" class="chart-fallback hidden"></div>
+          </div>
+          <div id="competitor-notes" class="competitor-chips"></div>
+        </section>
+
+        <!-- 五大產品線庫存上下限健康條 -->
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">產品線庫存上下限健康監控</h2>
+            <span class="card-unit">單位：千台</span>
+          </div>
+          <div id="inventory-health-list" class="inv-list">
+            <div class="empty-hint">載入庫存監控資料中…</div>
+          </div>
+        </section>
+
+        <!-- 真實年度財報錨定卡片 -->
+        <section class="card anchor-card" id="annual-anchor-card">
+          <div class="card-header">
+            <h2 class="card-title">📌 真實年度財報錨定 (2025 vs 2024)</h2>
+            <span class="anchor-source-pill">年報第 10 頁</span>
+          </div>
+          <p class="anchor-subtitle">以下總額直接取自技嘉 115 年股東常會議事錄，內部模擬明細季度加總 100% 精確對齊。</p>
+          <div id="annual-anchor-grid" class="anchor-grid">
+            <div class="anchor-item">
+              <span class="anchor-metric">全年合併營收</span>
+              <strong class="anchor-num">3,369.37 億</strong>
+              <span class="anchor-cmp">2024：2,651.49 億</span>
+            </div>
+            <div class="anchor-item">
+              <span class="anchor-metric">每股盈餘 EPS</span>
+              <strong class="anchor-num">18.20 元</strong>
+              <span class="anchor-cmp">2024：15.03 元</span>
+            </div>
+            <div class="anchor-item">
+              <span class="anchor-metric">股東權益報酬率 ROE</span>
+              <strong class="anchor-num">22.85%</strong>
+              <span class="anchor-cmp">2024：23.13%</span>
+            </div>
+            <div class="anchor-item">
+              <span class="anchor-metric">負債比率</span>
+              <strong class="anchor-num">60.80%</strong>
+              <span class="anchor-cmp">2024：50.51%</span>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <!-- ==================== 分頁 2：語音/文字多輪 AI 問答 ==================== -->
+      <section id="tab-chat" class="tab-panel" aria-label="AI 語音與文字多輪問答">
+        <div class="chat-toolbar">
+          <div class="chat-toolbar-info">
+            <span class="live-dot"></span>
+            <span>Hybrid RAG 多輪助手（SQL 精算 + PDF 財報）</span>
+          </div>
+          <button id="btn-clear-chat" class="btn-ghost-sm" type="button">清除對話</button>
+        </div>
+
+        <!-- 一鍵範例提問膠囊 -->
+        <div class="quick-prompts" aria-label="範例提問">
+          <button class="prompt-chip" type="button" data-q="去年第四季 AI 伺服器出貨比前年同期多多少？">
+            去年第四季 AI 伺服器出貨比前年同期多多少？
+          </button>
+          <button class="prompt-chip prompt-chip-followup" type="button" data-q="那營收呢？">
+            🔗 那營收呢？
+          </button>
+          <button class="prompt-chip" type="button" data-q="技嘉伺服器用什麼散熱技術？">
+            技嘉伺服器用什麼散熱技術？
+          </button>
+          <button class="prompt-chip" type="button" data-q="美國加關稅技嘉怎麼應對？">
+            美國加關稅技嘉怎麼應對？
+          </button>
+        </div>
+
+        <!-- 對話訊息串 -->
+        <div id="chat-messages" class="chat-messages" aria-live="polite">
+          <div class="msg-row msg-assistant">
+            <div class="msg-bubble">
+              <div class="msg-meta-row">
+                <span class="route-badge route-hybrid">⚡ Hybrid EIS AI</span>
+              </div>
+              <div class="msg-body">
+                您好！我是技嘉營運情蒐 AI 助手。支援<strong>語音辨識確認</strong>與<strong>多輪上下文追問</strong>。<br />
+                試試點上方範例或按「🎙️ 模擬語音」詢問：「去年第四季 AI 伺服器出貨比前年同期多多少？」，接著追問「那營收呢？」。
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 【必備】語音辨識確認卡片 -->
+        <div id="voice-confirm-card" class="voice-confirm-card hidden" role="dialog" aria-label="語音辨識結果確認">
+          <div class="voice-confirm-header">
+            <div class="voice-confirm-title">
+              <span class="voice-wave-icon">🎙️</span>
+              <span>語音辨識確認</span>
+            </div>
+            <span id="voice-confirm-status" class="voice-status-pill">請確認文字後送出</span>
+          </div>
+          <textarea
+            id="voice-confirm-input"
+            class="voice-confirm-textarea"
+            rows="2"
+            placeholder="語音辨識文字將顯示於此，可直接編輯修正…"
+          ></textarea>
+          <div class="voice-confirm-actions">
+            <button id="btn-voice-confirm" class="btn-primary-sm" type="button">✅ 確認送出</button>
+            <button id="btn-voice-retry" class="btn-secondary-sm" type="button">🔄 重錄</button>
+            <button id="btn-voice-cancel" class="btn-ghost-sm" type="button">取消</button>
+          </div>
+        </div>
+
+        <!-- 底部輸入列 -->
+        <div class="chat-input-dock">
+          <div class="voice-controls-row">
+            <button id="btn-mic" class="btn-mic" type="button" title="Web Speech API 中文語音辨識">
+              <span id="mic-icon">🎤</span>
+              <span id="mic-label">語音輸入</span>
+            </button>
+            <button id="btn-mock-voice" class="btn-mock-voice" type="button" title="無麥克風環境一鍵測試語音辨識確認流程">
+              🎙️ 模擬語音
+            </button>
+          </div>
+          <form id="chat-form" class="chat-form">
+            <input
+              id="chat-input"
+              class="chat-input"
+              type="text"
+              autocomplete="off"
+              placeholder="輸入營運問題或追問（例如：那營收呢？）"
+            />
+            <button id="btn-send" class="btn-send" type="submit" aria-label="送出問題">送出</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- ==================== 分頁 3：異常監控與主管推播 ==================== -->
+      <section id="tab-alerts" class="tab-panel" aria-label="異常監控與主管推播中心">
+        <!-- 主管角色篩選條 -->
+        <div class="filter-chips" id="manager-filter-bar" role="tablist" aria-label="主管部門篩選">
+          <button class="filter-chip active" type="button" data-role="">全部</button>
+          <button class="filter-chip" type="button" data-role="伺服器事業處">伺服器事業處</button>
+          <button class="filter-chip" type="button" data-role="板卡事業處">板卡事業處</button>
+          <button class="filter-chip" type="button" data-role="消費性產品處">消費性產品處</button>
+          <button class="filter-chip" type="button" data-role="營運長暨財務主管">營運長暨財務主管</button>
+        </div>
+
+        <!-- 操作控制列 -->
+        <div class="alerts-action-bar">
+          <button id="btn-scan-alerts" class="btn-primary-sm" type="button">🔍 立即掃描</button>
+          <button id="btn-reset-demo" class="btn-secondary-sm" type="button">↺ 重設測試資料</button>
+        </div>
+
+        <!-- 模擬異常觸發區塊 -->
+        <section class="card sim-card">
+          <div class="card-header">
+            <h2 class="card-title">⚡ 模擬異常觸發（即時推播展示）</h2>
+            <span class="card-unit">2026 Q4</span>
+          </div>
+          <div class="sim-grid">
+            <button class="sim-btn" type="button" data-scenario="gpu_overstock">
+              <span class="sim-btn-title">顯示卡庫存超標</span>
+              <span class="sim-btn-sub">突破核定上限 · 板卡處</span>
+            </button>
+            <button class="sim-btn" type="button" data-scenario="server_miss">
+              <span class="sim-btn-title">AI伺服器未達標</span>
+              <span class="sim-btn-sub">出貨/營收落後 · 伺服器處</span>
+            </button>
+            <button class="sim-btn" type="button" data-scenario="mb_stockout">
+              <span class="sim-btn-title">主機板缺貨警示</span>
+              <span class="sim-btn-sub">低於安全下限 · 板卡處</span>
+            </button>
+            <button class="sim-btn" type="button" data-scenario="competitor_surge">
+              <span class="sim-btn-title">競品營收暴衝</span>
+              <span class="sim-btn-sub">競品 YoY 超車 · 營運長</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 警示列表 -->
+        <div class="alerts-summary-row">
+          <span id="alerts-count-label">載入警示中…</span>
+          <label class="toggle-acked">
+            <input type="checkbox" id="chk-include-acked" checked />
+            <span>顯示已讀</span>
+          </label>
+        </div>
+        <div id="alerts-list" class="alerts-list">
+          <div class="empty-hint">載入監控警示中…</div>
+        </div>
+      </section>
+
+      <!-- ==================== 分頁 4：建議報告生成 ==================== -->
+      <section id="tab-report" class="tab-panel" aria-label="營運建議報告生成">
+        <section class="card report-form-card no-print">
+          <div class="card-header">
+            <h2 class="card-title">📄 營運建議報告生成器</h2>
+            <span class="card-unit">Word / MD / PDF</span>
+          </div>
+          <div class="form-row-2">
+            <label class="field-group">
+              <span class="field-label">報告年度</span>
+              <select id="rep-year" class="input-field">
+                <option value="2026" selected>2026 年</option>
+                <option value="2025">2025 年</option>
+                <option value="2024">2024 年</option>
+              </select>
+            </label>
+            <label class="field-group">
+              <span class="field-label">報告季度</span>
+              <select id="rep-quarter" class="input-field">
+                <option value="4" selected>Q4</option>
+                <option value="3">Q3</option>
+                <option value="2">Q2</option>
+                <option value="1">Q1</option>
+              </select>
+            </label>
+          </div>
+          <label class="field-group">
+            <span class="field-label">分析焦點</span>
+            <select id="rep-focus-preset" class="input-field">
+              <option value="綜合營運與異常診斷">綜合營運與異常診斷</option>
+              <option value="AI伺服器成長動能與產能配置">AI伺服器成長動能與產能配置</option>
+              <option value="庫存上下限風控與去化行動">庫存上下限風控與去化行動</option>
+              <option value="競品動態分析與市占防禦策略">競品動態分析與市占防禦策略</option>
+            </select>
+          </label>
+          <button id="btn-generate-report" class="btn-primary-full" type="button">
+            📄 生成營運建議報告
+          </button>
+        </section>
+
+        <!-- 匯出工具列 -->
+        <div id="report-export-bar" class="export-bar hidden no-print">
+          <a id="btn-dl-docx" class="btn-export btn-export-primary" href="#" download>📥 下載 Word (.docx)</a>
+          <a id="btn-dl-md" class="btn-export" href="#" download>📝 下載 Markdown (.md)</a>
+          <button id="btn-print-pdf" class="btn-export" type="button">🖨️ 列印 / 另存 PDF</button>
+        </div>
+
+        <!-- 報告即時預覽區 -->
+        <article id="report-preview" class="card report-preview">
+          <div class="empty-report">
+            <div class="empty-report-icon">📑</div>
+            <h3>尚未生成營運建議報告</h3>
+            <p>請選擇季度與焦點後點擊上方「生成營運建議報告」，系統將整合 SQL 戰情指標、異常警示與財報策略自動產出結構化文件。</p>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <div id="modal-guide" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="新手導覽與 SQL 原理">
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <h3>❓ 30 秒看懂怎麼玩（含 SQL 原理）</h3>
+          <button class="modal-close" type="button" data-close-modal="modal-guide" aria-label="關閉">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="guide-box">
+            <strong>💡 不用自己寫 SQL 語法！</strong>
+            <p>只要在「問答」用白話打字或講語音（例如「去年第四季 AI 伺服器出貨比前年同期多多少？」→ 追問「那營收呢？」），系統會自動把你的中文翻成安全的唯讀 <code>SELECT</code> SQL 去查 SQLite 資料庫並精算 YoY。</p>
+            <p>點開 AI 回答底下的 <strong>「🔍 展開檢視自動執行的 SQL 語法與數據」</strong>，就能親眼看到實際執行的 SQL 與原始資料表！</p>
+          </div>
+          <ul class="guide-steps">
+            <li><strong>1. 戰情</strong>：切換 2024–2026 季度，看 KPI、產品線達標、競品對比與庫存上下限。</li>
+            <li><strong>2. 問答</strong>：點「🎙️ 模擬語音」體驗「語音辨識確認框」，再點「那營收呢？」體驗多輪追問。</li>
+            <li><strong>3. 警示</strong>：點「模擬異常觸發」，即時看到系統主動推播給指定事業處主管。</li>
+            <li><strong>4. 報告</strong>：一鍵生成建議報告，下載 Word (<code>.docx</code>)、Markdown 或另存 PDF。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="自訂金鑰與分享設定">
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <h3>⚙️ 設定與分享（大家皆可用）</h3>
+          <button class="modal-close" type="button" data-close-modal="modal-settings" aria-label="關閉">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="guide-box">
+            <strong>免金鑰即可完整使用</strong>
+            <p>沒填 API Key 也能免費使用所有功能（SQL 精算、圖表、語音確認、異常推播、Word 報告）。若想在公開 Demo 上用自己的 Gemini API 額度，可在下方選填；金鑰僅存在你的瀏覽器，絕不上傳儲存。</p>
+          </div>
+          <label class="field-group" style="margin-top:10px">
+            <span class="field-label">個人 Gemini API Key（選填）</span>
+            <input id="input-custom-api-key" class="input-field" type="password" placeholder="AIza...（留空即使用系統預設 / Demo 模式）" autocomplete="off" />
+          </label>
+          <div class="settings-actions">
+            <button id="btn-save-api-key" class="btn-primary-sm" type="button">儲存設定</button>
+            <button id="btn-clear-api-key" class="btn-ghost-sm" type="button">清除金鑰</button>
+          </div>
+          <hr class="modal-divider" />
+          <label class="field-group">
+            <span class="field-label">分享這個戰情系統給別人</span>
+            <div class="share-row">
+              <input id="input-share-url" class="input-field" type="text" readonly />
+              <button id="btn-copy-url" class="btn-secondary-sm" type="button">複製網址</button>
+            </div>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部固定 4 分頁導覽列 -->
+    <nav class="bottom-nav no-print" aria-label="主導覽列">
+      <button class="nav-item active" type="button" data-tab="dashboard">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="7" height="9" rx="1.5" />
+          <rect x="14" y="3" width="7" height="5" rx="1.5" />
+          <rect x="14" y="12" width="7" height="9" rx="1.5" />
+          <rect x="3" y="16" width="7" height="5" rx="1.5" />
+        </svg>
+        <span>戰情</span>
+      </button>
+      <button class="nav-item" type="button" data-tab="chat">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          <path d="M8 9h8M8 13h5" />
+        </svg>
+        <span>問答</span>
+      </button>
+      <button class="nav-item" type="button" data-tab="alerts">
+        <span class="nav-icon-wrap">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+          <span id="nav-alert-badge" class="nav-badge hidden">0</span>
+        </span>
+        <span>警示</span>
+      </button>
+      <button class="nav-item" type="button" data-tab="report">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="8" y1="13" x2="16" y2="13" />
+          <line x1="8" y1="17" x2="13" y2="17" />
+        </svg>
+        <span>報告</span>
+      </button>
+    </nav>
+  </div>
+</body>
+</html>
