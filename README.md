@@ -1,6 +1,7 @@
 # GIGABYTE 營運情蒐戰情系統（Mobile-end EIS）
 
 > **專案定位**：為技嘉科技「**營運情蒐戰情系統（Mobile-end）**」打造之行動端高階主管資訊系統（Executive Information System, EIS），整合 **SQL 結構化精算引擎**、**PDF 財報混合檢索（Hybrid RAG）**、**多輪上下文語音問答（含語音辨識確認）**、**自動異常監控與指定主管推播**，以及 **一鍵營運建議報告生成（Word `.docx` / Markdown `.md` / PDF 列印）**。  
+> **線上公開試玩（免登入、手機直接開）**：**https://gigabyte-eis-mobile.vercel.app**  
 > **開箱即用**：支援 **Gemini API 模式** 與 **免金鑰 Demo 降級模式**，無須設定任何 API Key 即可在本機或雲端完整體驗所有功能與通過全套自動化測試。  
 > 📖 延伸閱讀：[從頭到尾做了什麼（PROJECT_STORY.md）](PROJECT_STORY.md) ｜ [白話技術原理手冊（GUIDE.md）](GUIDE.md)
 
